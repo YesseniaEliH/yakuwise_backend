@@ -21,3 +21,7 @@ pyflakes==3.4.0
 pytokens==0.3.0
 sqlparse==0.5.4
 tzdata==2025.3
+gunicorn==23.0.0
+whitenoise==6.9.0
+django-storages[s3]==1.14.6
+boto3==1.45.5

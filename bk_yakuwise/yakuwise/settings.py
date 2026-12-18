@@ -70,6 +70,8 @@ INSTALLED_APPS += ['corsheaders']
 MIDDLEWARE = [
     'corsheaders.middleware.CorsMiddleware',
     'django.middleware.security.SecurityMiddleware',
+    # Sirve los archivos estáticos del admin en producción (sin Nginx)
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     # CSRF middleware deshabilitado porque la API usa autenticación
@@ -175,19 +177,32 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = env('STATIC_ROOT', default=str(BASE_DIR / 'staticfiles'))
 
 # Fotos de actividades y mediciones. No se publican con MEDIA_URL: se ven
 # solo con enlaces firmados que vencen (apps/monitoring/fotos.py).
-# En desarrollo van al disco. Para producción en R2 o S3: instalar
-# django-storages[s3] y cambiar STORAGES["default"] por
-# "storages.backends.s3.S3Storage" con su bucket y credenciales en el .env.
+# Por defecto van al disco (MEDIA_ROOT). Si el .env trae AWS_STORAGE_BUCKET_NAME
+# van a un bucket privado de S3, o de R2 si además trae AWS_S3_ENDPOINT_URL.
 MEDIA_ROOT = env('MEDIA_ROOT', default=str(BASE_DIR / 'media'))
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
     'staticfiles': {
-        'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage'
+        'BACKEND': 'whitenoise.storage.CompressedStaticFilesStorage'
     },
 }
+if env('AWS_STORAGE_BUCKET_NAME', default=''):
+    STORAGES['default'] = {
+        'BACKEND': 'storages.backends.s3.S3Storage',
+        'OPTIONS': {
+            'bucket_name': env('AWS_STORAGE_BUCKET_NAME'),
+            'access_key': env('AWS_ACCESS_KEY_ID'),
+            'secret_key': env('AWS_SECRET_ACCESS_KEY'),
+            'region_name': env('AWS_S3_REGION_NAME', default='') or None,
+            'endpoint_url': env('AWS_S3_ENDPOINT_URL', default='') or None,
+            'default_acl': None,
+            'file_overwrite': False,
+        },
+    }
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -196,7 +211,8 @@ DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
 
 CORS_ALLOWED_ORIGINS = env.list("CORS_ALLOWED_ORIGINS", default=[])
 CORS_ALLOW_CREDENTIALS = env.bool("CORS_ALLOW_CREDENTIALS", default=True)
-CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=True)
+# Abierto solo en desarrollo; en producción se usa CORS_ALLOWED_ORIGINS
+CORS_ALLOW_ALL_ORIGINS = env.bool("CORS_ALLOW_ALL_ORIGINS", default=DEBUG)
 CORS_ALLOW_HEADERS = [
     'accept',
     'accept-encoding',
@@ -214,7 +230,7 @@ EMAIL_BACKEND = env(
     'EMAIL_BACKEND', default='django.core.mail.backends.console.EmailBackend'
 )
 EMAIL_HOST = env('EMAIL_HOST', default='localhost')
-EMAIL_PORT = env('EMAIL_PORT', default=25)
+EMAIL_PORT = env.int('EMAIL_PORT', default=25)
 EMAIL_USE_TLS = env.bool('EMAIL_USE_TLS', default=False)
 EMAIL_TIMEOUT = env.int('EMAIL_TIMEOUT', default=20)
 EMAIL_HOST_USER = env('EMAIL_HOST_USER', default='')
@@ -232,3 +248,20 @@ ERROR_PASSWORD_INCORRECTA = env(
 ERROR_USUARIO_NO_AUTENTICADO = env(
     'ERROR_USUARIO_NO_AUTENTICADO', default='Usuario no autenticado.'
 )
+
+
+# Producción: el backend queda detrás de Cloudflare, que termina el HTTPS y
+# avisa con X-Forwarded-Proto. Así los enlaces de las fotos salen con https.
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
+if not DEBUG:
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+
+# Los errores 500 se escriben en la salida del contenedor (docker compose logs)
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {'console': {'class': 'logging.StreamHandler'}},
+    'loggers': {'django': {'handlers': ['console'], 'level': 'WARNING'}},
+}
