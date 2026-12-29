@@ -1,34 +1,40 @@
 # Despliegue de Yakuwise
 
 ```
-app.tudominio.com  → Cloudflare Pages (frontend Angular)
-api.tudominio.com  → Cloudflare Tunnel → AWS Lightsail (Django + PostgreSQL en Docker)
+yakuwise.mymotcap.app  → Cloudflare Pages (frontend Angular)
+api-yakuwise.mymotcap.app  → Cloudflare Tunnel → AWS Lightsail (Django + PostgreSQL en Docker)
 correos            → Amazon SES (SMTP)
 fotos              → volumen del servidor, o S3/R2 si se configura un bucket
 ```
 
-Reemplaza `tudominio.com` por tu dominio en todos los pasos.
+Todo el despliegue vive en la rama `deploy` de los forks personales
+(`YesseniaEliH/yakuwise_backend` y `YesseniaEliH/Frontend_Yakuwise`), no en el
+repositorio de la organización. Región de AWS: **us-east-2 (Ohio)**.
 
-## 0. Antes de empezar
+## 0. Cómo se actualiza la rama `deploy`
 
-- [ ] **Subir las migraciones a git.** Hoy `apps/*/migrations` está en `.gitignore`,
-      así que el servidor no las recibe. Quita esa línea del `.gitignore` y
-      commitea las migraciones de `security`, `project` y `monitoring`.
-      Sin esto, `migrate` no crea las tablas.
-- [ ] Cambiar `apiUrl` en `Frontend_Yakuwise/src/environments/environment.ts`
-      por `https://api.tudominio.com` y subirlo.
-- [ ] Fusionar la rama `deploy` en `main` (frontend y backend).
+Los cambios se hacen en `develop`, pasan a `main` del fork y de ahí a `deploy`:
+
+```bash
+git switch deploy
+git merge main
+git push fork deploy
+```
+
+Las migraciones solo están en `deploy` (en `develop` siguen en `.gitignore`). Si un
+modelo cambia, copia la migración nueva de `apps/*/migrations` y commitéala aquí.
+**No ejecutes `makemigrations` en el servidor.**
 
 ## 1. Correo con Amazon SES
 
-1. En la consola de AWS abre **SES** en la región que usarás (p. ej. `us-east-1`).
-2. *Identities → Create identity → Domain* con `tudominio.com`. SES te da
+1. En la consola de AWS abre **SES** en **us-east-2 (Ohio)**.
+2. *Identities → Create identity → Domain* con `mymotcap.app`. SES te da
    registros CNAME (DKIM): agrégalos en Cloudflare, en **DNS**, con la nube
    **gris** (solo DNS). En unos minutos el dominio queda verificado.
 3. *SMTP settings → Create SMTP credentials*. Guarda el usuario y la contraseña:
    van a `EMAIL_HOST_USER` y `EMAIL_HOST_PASSWORD`.
 4. *Account dashboard → Request production access*. Mientras no lo aprueben
-   (1 o 2 días), SES solo envía a correos verificados.
+   (primera respuesta en hasta 96 horas), SES solo envía a correos verificados.
 
 ## 2. Servidor en AWS Lightsail
 
@@ -47,9 +53,8 @@ Reemplaza `tudominio.com` por tu dominio en todos los pasos.
 5. Clona el backend:
 
    ```bash
-   git clone <URL del repo del backend> yakuwise_backend
+   git clone -b deploy https://github.com/YesseniaEliH/yakuwise_backend.git
    cd yakuwise_backend
-   git checkout main
    ```
 
 ## 3. Cloudflare Tunnel
@@ -59,7 +64,7 @@ Reemplaza `tudominio.com` por tu dominio en todos los pasos.
 2. En el paso de instalación elige **Docker** y copia solo el **token**
    (el texto largo después de `--token`). Va a `TUNNEL_TOKEN` en el `.env`.
 3. En *Public hostnames* agrega:
-   - Subdominio `api`, dominio `tudominio.com`
+   - Subdominio `api-yakuwise`, dominio `mymotcap.app`
    - Servicio **HTTP** → `web:8000`
 4. En el panel del dominio: **SSL/TLS → Edge Certificates → Always Use HTTPS** activado.
 
@@ -73,32 +78,34 @@ docker compose logs -f web    # debe mostrar las migraciones y "Booting worker"
 ```
 
 Datos iniciales (solo la primera vez, en este orden). Los archivos de clientes,
-proyectos y plantas son datos de ejemplo: revisa si los quieres en producción.
+proyectos y plantas son los datos con los que sale el piloto.
 
 ```bash
 for f in rol tipo_documento modulo menus rolemenus cliente contacto proyecto \
          tipos_planta planta unidades_medida tipos_parametro etapa \
-         punto_muestreo parametros normas limite_parametro tipos_actividad; do
+         punto_muestreo parametros normas limite_parametro frecuencias_monitoreo \
+         horarios_monitoreo parametro_punto_muestreo tipos_actividad; do
   docker compose exec web python manage.py loaddata fixtures/$f.json
 done
 docker compose exec web python manage.py createsuperuser
 ```
 
-Prueba: `https://api.tudominio.com/admin/` debe abrir el admin con estilos.
+Prueba: `https://api-yakuwise.mymotcap.app/admin/` debe abrir el admin con estilos.
 
 ## 5. Frontend en Cloudflare Pages
 
-1. **Workers & Pages → Create → Pages → Connect to Git** y elige el repo del frontend.
+1. **Workers & Pages → Create → Pages → Connect to Git** y elige el fork
+   `YesseniaEliH/Frontend_Yakuwise`.
 2. Configuración del build:
    - Framework preset: *None*
    - Build command: `npm run build`
    - Build output directory: `dist/frontendYakuwise/browser`
-   - Rama de producción: `main`
-3. **Custom domains** → `app.tudominio.com`. Cloudflare crea el DNS solo.
+   - Rama de producción: `deploy`
+3. **Custom domains** → `yakuwise.mymotcap.app`. Cloudflare crea el DNS solo.
 4. Las rutas de Angular (recargar en `/monitoreo`, etc.) funcionan solas:
    sin `404.html`, Pages devuelve `index.html`.
 
-Cada push a `main` vuelve a publicar el frontend.
+Cada push a `deploy` del fork vuelve a publicar el frontend.
 
 ## 6. Actualizar el backend
 
@@ -146,5 +153,5 @@ bucket antes de cambiar.
 - [ ] Login, bloqueo al 3.er intento y restablecer contraseña (llega el correo)
 - [ ] Subir una foto de actividad y verla
 - [ ] Gráficos de tendencia y exportar a Excel
-- [ ] Avisos de anormalidades por correo con enlace a `app.tudominio.com`
+- [ ] Avisos de anormalidades por correo con enlace a `yakuwise.mymotcap.app`
 - [ ] Recargar el navegador en una ruta interna del frontend
