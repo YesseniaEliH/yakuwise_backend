@@ -20,9 +20,3 @@ media/
 .DS_Store # macOS
 Thumbs.db # Windows
 .vscode/
-
-# Ignorar carpetas de migraciones (ejemplos)
-**/migrations/
-project/migrations
-security/migrations
-monitoring/migrations
