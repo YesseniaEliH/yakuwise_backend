@@ -81,12 +81,16 @@ Datos iniciales (solo la primera vez, en este orden). Los archivos de clientes,
 proyectos y plantas son los datos con los que sale el piloto.
 
 ```bash
-for f in rol tipo_documento modulo menus rolemenus cliente contacto proyecto \
-         tipos_planta planta unidades_medida tipos_parametro etapa \
-         punto_muestreo parametros normas limite_parametro frecuencias_monitoreo \
-         horarios_monitoreo parametro_punto_muestreo tipos_actividad; do
-  docker compose exec web python manage.py loaddata fixtures/$f.json
-done
+docker compose exec web python manage.py loaddata \
+  fixtures/rol.json fixtures/tipo_documento.json fixtures/modulo.json \
+  fixtures/menus.json fixtures/rolemenus.json fixtures/cliente.json \
+  fixtures/contacto.json fixtures/proyecto.json fixtures/tipos_planta.json \
+  fixtures/planta.json fixtures/unidades_medida.json \
+  fixtures/tipos_parametro.json fixtures/etapa.json \
+  fixtures/punto_muestreo.json fixtures/parametros.json \
+  fixtures/normas.json fixtures/limite_parametro.json \
+  fixtures/frecuencias_monitoreo.json fixtures/horarios_monitoreo.json \
+  fixtures/parametro_punto_muestreo.json fixtures/tipos_actividad.json
 docker compose exec web python manage.py createsuperuser
 ```
 
@@ -122,14 +126,14 @@ Además de las snapshots de Lightsail, un volcado diario de PostgreSQL:
 ```bash
 mkdir -p ~/respaldos
 crontab -e
-# agrega esta línea (todos los días a las 3:00, guarda 14 días):
-0 3 * * * cd ~/yakuwise_backend && docker compose exec -T db sh -c 'pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > ~/respaldos/yakuwise_$(date +\%F).sql.gz && find ~/respaldos -mtime +14 -delete
+# agrega esta línea (a las 08:00 UTC = 3:00 de Lima, guarda 14 días):
+0 8 * * * cd ~/yakuwise_backend && docker compose exec -T db sh -c 'pg_dump --clean --if-exists -U "$POSTGRES_USER" "$POSTGRES_DB"' | gzip > ~/respaldos/yakuwise_$(date +\%F).sql.gz && find ~/respaldos -mtime +14 -delete
 ```
 
-Restaurar un respaldo:
+Restaurar un respaldo (**reemplaza** los datos actuales de la base):
 
 ```bash
-gunzip -c ~/respaldos/yakuwise_AAAA-MM-DD.sql.gz | docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
+gunzip -c ~/respaldos/yakuwise_AAAA-MM-DD.sql.gz | docker compose exec -T db sh -c 'psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" "$POSTGRES_DB"'
 ```
 
 ## 8. Fotos en S3 o R2 (opcional)
