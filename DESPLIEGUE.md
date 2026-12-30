@@ -1,7 +1,7 @@
 # Despliegue de Yakuwise
 
 ```
-yakuwise.mymotcap.app  → Cloudflare Pages (frontend Angular)
+yakuwise.mymotcap.app  → Cloudflare Workers (frontend Angular)
 api-yakuwise.mymotcap.app  → Cloudflare Tunnel → AWS Lightsail (Django + PostgreSQL en Docker)
 correos            → Amazon SES (SMTP)
 fotos              → volumen del servidor, o S3/R2 si se configura un bucket
@@ -96,18 +96,20 @@ docker compose exec web python manage.py createsuperuser
 
 Prueba: `https://api-yakuwise.mymotcap.app/admin/` debe abrir el admin con estilos.
 
-## 5. Frontend en Cloudflare Pages
+## 5. Frontend en Cloudflare Workers
 
-1. **Workers & Pages → Create → Pages → Connect to Git** y elige el fork
-   `YesseniaEliH/Frontend_Yakuwise`.
-2. Configuración del build:
-   - Framework preset: *None*
+Cloudflare publica la app como un Worker de archivos estáticos. La configuración
+está en `wrangler.jsonc`, en la rama `deploy` del frontend.
+
+1. **Workers & Pages → Create application → From Git repository → Connect GitHub**
+   y elige el fork `YesseniaEliH/Frontend_Yakuwise`.
+2. Configuración:
+   - Project name: `frontend-yakuwise` (igual que `name` en `wrangler.jsonc`)
    - Build command: `npm run build`
-   - Build output directory: `dist/frontendYakuwise/browser`
+   - Deploy command: `npx wrangler deploy`
    - Rama de producción: `deploy`
-3. **Custom domains** → `yakuwise.mymotcap.app`. Cloudflare crea el DNS solo.
-4. Las rutas de Angular (recargar en `/monitoreo`, etc.) funcionan solas:
-   sin `404.html`, Pages devuelve `index.html`.
+3. En el Worker, **Settings → Domains & Routes → Add → Custom domain** →
+   `yakuwise.mymotcap.app`. Cloudflare crea el DNS solo.
 
 Cada push a `deploy` del fork vuelve a publicar el frontend.
 
